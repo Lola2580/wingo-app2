@@ -254,19 +254,30 @@ console.log("INSERTED:", seq);
 }
 }
 async function addPrediction(results){
-  if(results.length<6) return;
-  const seq=results.slice(1,6).map(r=>r.digit).join('');
-  const next=results[0].digit;
-  let found=predictions.find(p=>p.seq===seq);
-  if(found){if(!found.next.includes(next)) found.next.push(next);}
-  else predictions.unshift({seq:seq,next:[next]});
+
+  if(results.length < 6) return;
+
+  // 🔥 FIRST period check karo
+  if(results[0].period === lastSavedPeriod) return;
+  lastSavedPeriod = results[0].period;
+
+  const seq = results.slice(1,6).map(r=>r.digit).join('');
+  const next = results[0].digit;
+
+  let found = predictions.find(p=>p.seq===seq);
+
+  if(found){
+      if(!found.next.includes(next)) found.next.push(next);
+  } else {
+      predictions.unshift({seq:seq,next:[next]});
+  }
+
   updatePredictionTable();
+
   await saveData(seq,next);
   await loadPredictions();
-  if(results[0].period === lastSavedPeriod) return;
-lastSavedPeriod = results[0].period;
-
 }
+
 
 function updatePredictionTable(data=null){
   const tbody=document.getElementById("predictionResults");
