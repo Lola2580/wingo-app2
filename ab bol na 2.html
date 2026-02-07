@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Wingo 1 Minute Predictor - Modern UI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+/* === General Styles === */
+body,html{margin:0;padding:0;font-family:'Segoe UI',sans-serif;background:#111;color:#fff;height:100%;}
+h1,h2{margin:0;}
+h1{text-align:center;color:#0ff;margin-bottom:10px;}
+
+/* === Login Screen === */
+#loginScreen{display:flex;align-items:center;justify-content:center;height:100%;background:linear-gradient(270deg,#ff0040,#00c0ff,#00ff6c);background-size:600% 600%;animation:gradientBG 15s ease infinite;}
+@keyframes gradientBG{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.login-box{background:rgba(0,0,0,0.7);padding:30px 40px;border-radius:15px;text-align:center;box-shadow:0 0 20px #0ff;}
+.login-box input{padding:12px;border:none;border-radius:8px;width:220px;margin-top:10px;}
+.login-box button{padding:12px 25px;margin-top:15px;border:none;border-radius:8px;background:#0ff;color:#000;font-weight:bold;cursor:pointer;transition:0.3s;}
+.login-box button:hover{background:#00f;color:#fff;}
+
+/* === Main Page === */
+#mainPage{display:none;padding:15px;max-width:1100px;margin:auto;}
+
+/* === Cards / Boxes === */
+.box{background:#1e1e1e;padding:15px;border-radius:15px;margin-top:15px;box-shadow:0 0 15px #0ff;}
+.predictor-box{text-align:center;margin-top:15px;padding:20px;background:#222;border-radius:15px;box-shadow:0 0 20px #0ff;display:flex;align-items:center;justify-content:center;gap:15px;flex-wrap:wrap;}
+.predictor-pill{padding:8px 15px;border-radius:50px;font-weight:bold;min-width:60px;text-align:center;transition:0.3s;}
+.predictor-big{background:red;color:#fff;}
+.predictor-small{background:lime;color:#000;}
+.predictor-unclear{background:yellow;color:#000;}
+
+/* === Live Results Table === */
+table{width:100%;border-collapse:collapse;}
+th,td{border:1px solid #444;padding:8px;text-align:center;transition:0.3s;}
+th{background:#333;}
+tr:nth-child(even){background:#222;}
+.num-violet{color:violet;font-weight:bold;}
+.num-green{color:lime;font-weight:bold;}
+.num-red{color:red;font-weight:bold;}
+
+/* === Timer === */
+#timer{font-size:28px;font-weight:bold;margin-top:10px;text-align:center;color:#0ff;text-shadow:0 0 10px #0ff;}
+
+/* === Search + Buttons === */
+.search-container{display:flex;margin:10px 0;gap:10px;flex-wrap:wrap;}
+#searchInput{padding:10px;border:none;border-radius:8px;width:250px;background:#333;color:white;}
+#searchButton,#clearSearch{padding:10px 20px;border:none;border-radius:8px;background:#0ff;color:#000;font-weight:bold;cursor:pointer;transition:0.3s;}
+#searchButton:hover{background:#00f;color:#fff;}
+#clearSearch:hover{background:#f44;color:#fff;}
+.search-info{color:#0ff;margin-top:5px;font-size:14px;}
+
+/* === Animations === */
+.fade-in{animation:fadeIn 0.5s;}
+@keyframes fadeIn{0%{opacity:0}100%{opacity:1}}
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginScreen">
+  <div class="login-box">
+    <h2>Login</h2>
+    <input type="email" id="email" placeholder="Enter Email"><br>
+    <input type="password" id="password" placeholder="Enter Password"><br>
+    <button onclick="checkLogin()">Login</button>
+  </div>
+</div>
+
+<!-- Main Page -->
+<div id="mainPage">
+  <h1>Wingo 1 Minute Predictor</h1>
+  <div id="timer">--</div>
+
+  <div class="predictor-box">
+    <div>Prediction: <span id="predictionText" class="predictor-pill predictor-unclear">--</span></div>
+    <audio id="beepSound" src="https://www.soundjay.com/button/beep-07.wav" preload="auto"></audio>
+    <label style="color:#0ff;">
+      <input type="checkbox" id="beepToggle" checked> Beep On/Off
+    </label>
+  </div>
+
+  <div class="box">
+    <h2>Live Results</h2>
+    <table>
+      <thead><tr><th>Period</th><th>Number</th><th>Big/Small</th></tr></thead>
+      <tbody id="liveResults"></tbody>
+    </table>
+  </div>
+
+  <div class="box">
+    <h2>Excel Data  
+      <button onclick="downloadExcel()">⬇ Download</button>  
+      <input type="file" id="uploadExcel" accept=".xlsx">
+    </h2>
+    <div class="search-container">
+      <input type="text" id="searchInput" placeholder="Search by sequence or next numbers...">
+      <button id="searchButton" onclick="performSearch()">🔍 Search</button>
+      <button id="clearSearch" onclick="clearSearch()">Clear</button>
+    </div>
+    <div id="searchInfo" class="search-info"></div>
+    <table>
+      <thead><tr><th>Sequence</th><th>Next</th></tr></thead>
+      <tbody id="predictionResults"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const supabaseUrl = "https://xujisqauxmqiwdazphpn.supabase.co";
+const supabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh1amlzcWF1eG1xaXdkYXpwaHBuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk4MjQ4NjIsImV4cCI6MjA4NTQwMDg2Mn0.5HGJsneJvntry-wKpz2wDd5MKe_CDACd99VKaMdrEd0";
+
+const supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
+const API_URL="https://draw.ar-lottery01.com/WinGo/WinGo_1M/GetHistoryIssuePage.json";
+let predictions=[], liveResults=[], searchActive=false, searchResults=[];
+let autoFetch;
+let lastSavedPeriod = null;
+async function checkLogin(){
+
+const email = document.getElementById("email").value;
+const password = document.getElementById("password").value;
+
+const { data, error } = await supabaseClient.auth.signInWithPassword({
+  email: email,
+  password: password
+});
+
+if(error){
+   alert("Wrong Email or Password");
+}else{
+
+document.getElementById("loginScreen").style.display="none";
+document.getElementById("mainPage").style.display="block";
+
+await loadPredictions();
+fetchData();
+startTimer();
+if(autoFetch) clearInterval(autoFetch);
+autoFetch = setInterval(fetchData,5000);
+}
+
+}
+
+function startTimer(){
+  function updateTimer(){
+    const now=new Date();
+    let s=now.getSeconds();
+    let reverse=59-s;
+    reverse=reverse<10?"0"+reverse:reverse;
+    document.getElementById("timer").textContent="Timer: "+reverse;
+  }
+  setInterval(updateTimer,1000);
+  updateTimer();
+}
+
+async function fetchData(){
+  try{
+    const res=await fetch(API_URL+"?ts="+Date.now());
+    const data=await res.json();
+    if(!data.data||!data.data.list) return;
+    const results = data.data.list
+  .map(r => ({
+     period: r.issueNumber,
+     digit: r.number,
+     bigSmall: parseInt(r.number) >= 5 ? "Big" : "Small"
+  }))
+  .sort((a, b) => Number(b.period) - Number(a.period)); // 🔥 FORCE LATEST FIRST
+
+    const latest=results.slice(0,10);
+    if(!liveResults.length||liveResults[0]?.period!==latest[0]?.period){
+      liveResults=latest;
+      updateLiveTable();
+      addPrediction(results);
+      updatePredictor(results);
+    }
+  }catch(e){console.error("API error",e);}
+}
+
+function numColor(n){
+  n=parseInt(n);
+  if(n===0||n===5) return "num-violet";
+  if([1,3,7,9].includes(n)) return "num-green";
+  if([2,4,6,8].includes(n)) return "num-red";
+  return "";
+}
+
+function updateLiveTable(){
+  const tbody=document.getElementById("liveResults");
+  tbody.innerHTML="";
+  liveResults.forEach(r=>{
+    const tr=document.createElement("tr");
+    tr.classList.add("fade-in");
+    tr.innerHTML=`<td>${r.period}</td><td class="${numColor(r.digit)}">${r.digit}</td><td>${r.bigSmall}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function saveData(seq, next){
+
+// Safety conversion
+seq = String(seq);
+next = String(next);
+
+// Check existing sequence
+const { data, error } = await supabaseClient
+  .from('predictions')
+  .select('next_numbers')
+  .eq('sequence', seq)
+  .maybeSingle();
+
+
+// ✅ Sequence exists → UPDATE
+if(data){
+
+let numbers = data.next_numbers
+    ? data.next_numbers.split(',').map(String)
+    : [];
+
+// stop duplicates
+if(!numbers.includes(next)){
+
+numbers.push(next);
+
+await supabaseClient
+.from('predictions')
+.update({
+    next_numbers: numbers.join(',')
+})
+.eq('sequence', seq);
+
+console.log("UPDATED:", seq);
+
+}else{
+
+console.log("Duplicate ignored ✅");
+
+}
+
+}
+
+// ✅ New sequence → INSERT
+else{
+
+await supabaseClient
+.from('predictions')
+.upsert([
+   { sequence: seq, next_numbers: next }
+], { onConflict: ['sequence'] });
+
+
+console.log("INSERTED:", seq);
+
+}
+}
+async function addPrediction(results){
+  if(results.length<6) return;
+  const seq=results.slice(1,6).map(r=>r.digit).join('');
+  const next=results[0].digit;
+  let found=predictions.find(p=>p.seq===seq);
+  if(found){if(!found.next.includes(next)) found.next.push(next);}
+  else predictions.unshift({seq:seq,next:[next]});
+  updatePredictionTable();
+  await saveData(seq,next);
+  await loadPredictions();
+  if(results[0].period === lastSavedPeriod) return;
+lastSavedPeriod = results[0].period;
+
+}
+
+function updatePredictionTable(data=null){
+  const tbody=document.getElementById("predictionResults");
+  tbody.innerHTML="";
+  const displayData=data||predictions.slice(0,50);
+  displayData.forEach(p=>{
+    const tr=document.createElement("tr");
+    tr.classList.add("fade-in");
+    tr.innerHTML=`<td>${p.seq}</td><td>${p.next.join(',')}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function performSearch(){
+  const searchTerm=document.getElementById("searchInput").value.trim();
+  if(!searchTerm){clearSearch();return;}
+  searchResults=predictions.filter(p=>p.seq.includes(searchTerm)||p.next.some(num=>num.includes(searchTerm)));
+  if(searchResults.length>0){
+    searchActive=true;
+    updatePredictionTable(searchResults);
+    document.getElementById("searchInfo").textContent=`Found ${searchResults.length} matches for "${searchTerm}"`;
+  }else{
+    document.getElementById("searchInfo").textContent=`No matches found for "${searchTerm}"`;
+    updatePredictionTable([]);
+  }
+}
+
+function clearSearch(){
+  searchActive=false;
+  searchResults=[];
+  document.getElementById("searchInput").value="";
+  document.getElementById("searchInfo").textContent="";
+  updatePredictionTable();
+}
+
+function updatePredictor(results){
+  if(results.length<6){
+    document.getElementById("predictionText").textContent="No trade";
+    document.getElementById("predictionText").className="predictor-pill predictor-unclear";
+    return;
+  }
+  const seq=results.slice(0,5).map(r=>r.digit).join('');
+  const found=predictions.find(p=>p.seq===seq);
+  if(found&&found.next.length){
+    const pred=found.next.join(',');
+    const cls=parseInt(found.next[0])>=5?"predictor-pill predictor-big":"predictor-pill predictor-small";
+    document.getElementById("predictionText").textContent=pred;
+    document.getElementById("predictionText").className=cls;
+    if(document.getElementById("beepToggle").checked)
+      document.getElementById("beepSound").play();
+  }else{
+    document.getElementById("predictionText").textContent="No trade";
+    document.getElementById("predictionText").className="predictor-pill predictor-unclear";
+  }
+}
+
+document.getElementById("uploadExcel").addEventListener("change",handleFile,false);
+function handleFile(e){
+  const file=e.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=function(evt){
+    const data=new Uint8Array(evt.target.result);
+    const workbook=XLSX.read(data,{type:"array"});
+    const sheet=workbook.Sheets[workbook.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(sheet,{header:1});
+    predictions=rows.slice(1).map(r=>({seq:String(r[0]),next:String(r[1]).split(',')}));
+    updatePredictionTable();
+    saveData();
+  };
+  reader.readAsArrayBuffer(file);
+}
+function downloadExcel(){
+  const ws=XLSX.utils.json_to_sheet(predictions.map(p=>({Sequence:p.seq,Next:p.next.join(',')})));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Predictions");
+  XLSX.writeFile(wb,"predictions.xlsx");
+}
+
+async function loadPredictions(){
+
+const { data, error } = await supabaseClient
+.from('predictions')
+.select('*')
+.order('id', { ascending: false });
+
+if(error){
+   console.log(error);
+   return;
+}
+
+predictions = data.map(item => ({
+    seq: item.sequence,
+    next: item.next_numbers.split(',')
+}));
+
+updatePredictionTable();
+
+}
+</script>
+</body>
+</html>
